@@ -1,0 +1,56 @@
+name: Create module release
+
+on:
+  push:
+    branches: [main]
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Create module archive
+        shell: pwsh
+        run: |
+          $staging = Join-Path $env:TEMP "devome__vacances_fr"
+          Remove-Item $staging -Recurse -Force -ErrorAction SilentlyContinue
+          New-Item $staging -ItemType Directory | Out-Null
+
+          $moduleFiles = Get-ChildItem devome__vacances_fr -Force -ErrorAction SilentlyContinue
+          if ($moduleFiles) {
+            Copy-Item devome__vacances_fr\* $staging -Recurse -Force
+          } else {
+            Copy-Item *.php $staging -Force
+            Copy-Item README.md, LICENSE $staging -Force -ErrorAction SilentlyContinue
+          }
+
+          Compress-Archive -Path $staging -DestinationPath (Join-Path $PWD "devome__vacances_fr.zip") -Force
+
+      - name: Set release name and upload archive
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_ID: ${{ github.event.release.id }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        shell: pwsh
+        run: |
+          $releaseId = $env:RELEASE_ID
+          $releaseTag = $env:RELEASE_TAG
+
+          if (-not $releaseId) {
+            $release = gh api "repos/$env:GITHUB_REPOSITORY/releases/latest" | ConvertFrom-Json
+            $releaseId = $release.id
+            $releaseTag = $release.tag_name
+          }
+
+          gh api --method PATCH "repos/$env:GITHUB_REPOSITORY/releases/$releaseId" `
+            --field name="devome__vacances_fr"
+
+          gh release upload "$releaseTag" devome__vacances_fr.zip --clobber
